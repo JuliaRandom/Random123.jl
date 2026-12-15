@@ -34,24 +34,28 @@ Base.xor(a::__m128i, b::__m128i) = llvmcall(
 ) |> __m128i
 (+)(a::__m128i, b::Integer) = a + __m128i(UInt128(b))
 
-_aes_enc(a::__m128i, round_key::__m128i) = ccall(
-    "llvm.x86.aesni.aesenc",
-    llvmcall,
-    __m128i_lvec, (__m128i_lvec, __m128i_lvec),
+# The AES instructions are emitted as inline assembly instead of `llvm.x86.aesni.*` intrinsics:
+# LLVM can only select the intrinsics for targets with the `aes` feature, so they abort
+# compilation ("Cannot select: intrinsic") for portable targets like `--cpu-target=generic`.
+_aes_enc(a::__m128i, round_key::__m128i) = llvmcall(
+    """%3 = call <2 x i64> asm "aesenc \$2, \$0", "=x,0,x"(<2 x i64> %0, <2 x i64> %1) nounwind readnone
+    ret <2 x i64> %3""",
+    __m128i_lvec, Tuple{__m128i_lvec, __m128i_lvec},
     a.data, round_key.data
 ) |> __m128i
-_aes_enc_last(a::__m128i, round_key::__m128i) = ccall(
-    "llvm.x86.aesni.aesenclast",
-    llvmcall,
-    __m128i_lvec, (__m128i_lvec, __m128i_lvec),
+_aes_enc_last(a::__m128i, round_key::__m128i) = llvmcall(
+    """%3 = call <2 x i64> asm "aesenclast \$2, \$0", "=x,0,x"(<2 x i64> %0, <2 x i64> %1) nounwind readnone
+    ret <2 x i64> %3""",
+    __m128i_lvec, Tuple{__m128i_lvec, __m128i_lvec},
     a.data, round_key.data
 ) |> __m128i
-_aes_key_gen_assist(a::__m128i, ::Val{R}) where R = ccall(
-    "llvm.x86.aesni.aeskeygenassist",
-    llvmcall,
-    __m128i_lvec, (__m128i_lvec, UInt8),
-    a.data, R
-) |> __m128i
+# The round constant must be an immediate, so it is spliced into the assembly.
+@generated _aes_key_gen_assist(a::__m128i, ::Val{R}) where R = :(llvmcall(
+    $("""%2 = call <2 x i64> asm "aeskeygenassist \$\$$(UInt8(R)), \$1, \$0", "=x,x"(<2 x i64> %0) nounwind readnone
+    ret <2 x i64> %2"""),
+    __m128i_lvec, Tuple{__m128i_lvec},
+    a.data
+) |> __m128i)
 
 "Abstract RNG that generates one number at a time and is based on AESNI."
 abstract type AbstractAESNI1x <: R123Generator1x{UInt128} end

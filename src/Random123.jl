@@ -31,20 +31,8 @@ export R123_USE_AESNI
 
 "True when x86 AES-NI instructions have been detected."
 const R123_USE_X86_AES_NI::Bool = @static if Sys.ARCH ≡ :x86_64 || Sys.ARCH ≡ :i686
-        try
-        cmd = Base.julia_cmd()
-        push!(
-            cmd.exec, "-e",
-            "const __m128i = NTuple{2, VecElement{UInt64}};" *
-            "@assert ccall(\"llvm.x86.aesni.aeskeygenassist\", " *
-            "llvmcall, __m128i, (__m128i, UInt8), " *
-            "__m128i((0x0123456789123450, 0x9876543210987654)), 0x1) ≡ " *
-            "__m128i((0x857c266f7c266e85, 0x2346382146382023))"
-        )
-        success(cmd)
-    catch e
-        false
-    end
+    # Ask the CPU, not LLVM: whether an AES-NI intrinsic compiles depends on `--cpu-target`.
+    Base.BinaryPlatforms.CPUID.test_cpu_feature(Base.BinaryPlatforms.CPUID.JL_X86_aes)
 else
     false
 end

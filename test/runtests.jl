@@ -175,6 +175,15 @@ cd(pwd_)
 @static if Random123.R123_USE_X86_AES_NI
     include("./x86/aesni.jl")
     include("./x86/ars.jl")
+
+    @testset "portable CPU target" begin
+        # The AES-NI code must also compile for CPU targets without the `aes` feature.
+        script = "using Random123; print(rand(AESNI1x(1), UInt128), rand(ARS1x(1), UInt128))"
+        cpu_target = Sys.WORD_SIZE == 32 ? "pentium4" : "generic"
+        pkgimages = VERSION >= v"1.9" ? `--pkgimages=no` : ``
+        cmd = `$(Base.julia_cmd()) --project=$(Base.active_project()) $pkgimages -C $cpu_target -e $script`
+        @test readchomp(cmd) == string(rand(AESNI1x(1), UInt128), rand(ARS1x(1), UInt128))
+    end
 elseif Random123.R123_USE_ARM_FEAT_AES
     include("./arm/aesni.jl")
     include("./arm/ars.jl")
